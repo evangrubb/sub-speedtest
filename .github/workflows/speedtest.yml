@@ -1,0 +1,99 @@
+name: speedtest
+
+on:
+  schedule:
+    - cron: "17 */3 * * *"
+  workflow_dispatch:
+    inputs:
+      max_latency:
+        description: "最大延迟 (ms)"
+        default: "2500"
+      max_nodes:
+        description: "最多保留节点数"
+        default: "1500"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: speedtest
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache: false
+
+      - name: Setup python yaml
+        run: |
+          python3 -m pip install --quiet --break-system-packages pyyaml 2>/dev/null || python3 -m pip install --quiet pyyaml
+
+      - name: Install clash-speedtest
+        run: |
+          go install github.com/faceair/clash-speedtest@latest
+          echo "$(go env GOPATH)/bin" >> $GITHUB_PATH
+          "$(go env GOPATH)/bin/clash-speedtest" -v || true
+
+      - name: Merge sources
+        run: python3 tools/merge_sources.py sources.txt merged.yaml
+
+      - name: Stage 1 - latency screen
+        run: |
+          set -o pipefail
+          clash-speedtest -c merged.yaml -fast \
+            -timeout 4s -max-latency "${{ github.event.inputs.max_latency || '2500' }}ms" \
+            -concurrent 200 -output alive.yaml 2>&1 | tail -40
+          test -s alive.yaml || { echo "::error::stage1 produced no output"; exit 1; }
+          echo "alive nodes: $(grep -c '^  - ' alive.yaml || true)"
+
+      - name: Stage 2 - download speed filter
+        run: |
+          set -o pipefail
+          clash-speedtest -c alive.yaml \
+            -timeout 8s -max-latency "${{ github.event.inputs.max_latency || '2500' }}ms" \
+            -min-download-speed 0.3 -download-size 2 -speed-mode download \
+            -concurrent 24 -output tested.yaml 2>&1 | tail -40
+          test -s tested.yaml || { echo "::error::stage2 produced no output"; exit 1; }
+
+      - name: Build final front.yaml
+        run: |
+          python3 tools/extract_proxies.py tested.yaml front.yaml --max "${{ github.event.inputs.max_nodes || '1500' }}"
+          {
+            echo "updated: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "merged: $(grep -c '^  - ' merged.yaml || true)"
+            echo "alive:  $(grep -c '^  - ' alive.yaml || true)"
+            echo "final:  $(grep -c '^  - ' front.yaml || true)"
+          } > stats.txt
+          cat stats.txt
+
+      - name: Commit results
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add front.yaml stats.txt
+          if git diff --cached --quiet; then
+            echo "no change"
+          else
+            git commit -m "speedtest: $(grep '^final:' stats.txt | awk '{print $2}') alive nodes"
+            git push
+          fi
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: speedtest-artifacts
+          path: |
+            merged.yaml
+            alive.yaml
+            tested.yaml
+            front.yaml
+            stats.txt
+          retention-days: 3
