@@ -5,15 +5,15 @@ on:
     - cron: "17 */3 * * *"
   workflow_dispatch:
     inputs:
+      per_source:
+        description: "每个源最多取多少候选节点"
+        default: "250"
       max_latency:
         description: "最大延迟 ms"
-        default: "2500"
-      max_nodes:
-        description: "最多保留节点数"
         default: "1500"
-      download_size:
-        description: "阶段2 每个节点下载字节数"
-        default: "2097152"
+      max_nodes:
+        description: "最终最多保留节点数"
+        default: "800"
 
 permissions:
   contents: write
@@ -22,10 +22,13 @@ concurrency:
   group: speedtest
   cancel-in-progress: false
 
+env:
+  SHARDS: "20"
+
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
@@ -45,46 +48,30 @@ jobs:
           "$(go env GOPATH)/bin/clash-speedtest" -v || true
 
       - name: Merge sources
-        run: python3 tools/merge_sources.py sources.txt merged.yaml
+        run: |
+          python3 tools/merge_sources.py sources.txt merged.yaml \
+            --per-source "${{ github.event.inputs.per_source || '250' }}"
+          echo "candidates: $(grep -c '^  - ' merged.yaml || true)"
 
-      - name: Stage 1 - latency screen
+      - name: Test (sharded parallel)
         run: |
           set +e
-          clash-speedtest -c merged.yaml -fast -rename=false \
-            -timeout 4s -max-latency "${{ github.event.inputs.max_latency || '2500' }}ms" \
-            -concurrent 200 -output alive.yaml > stage1.log 2>&1
-          code=$?
-          tail -5 stage1.log
-          echo "stage1 exit=$code"
-          if [ ! -s alive.yaml ]; then
-            echo "::error::stage1 produced no alive.yaml"
-            exit 1
-          fi
-          echo "alive nodes: $(grep -c '^  - ' alive.yaml || true)"
-
-      - name: Stage 2 - download speed filter
-        run: |
-          set +e
-          clash-speedtest -c alive.yaml -rename=false -speed-mode download \
-            -timeout 8s -max-latency "${{ github.event.inputs.max_latency || '2500' }}ms" \
-            -download-size "${{ github.event.inputs.download_size || '2097152' }}" \
-            -min-download-speed 0.3 -concurrent 24 -output tested.yaml > stage2.log 2>&1
-          code=$?
-          tail -5 stage2.log
-          echo "stage2 exit=$code"
-          if [ ! -s tested.yaml ]; then
-            echo "::error::stage2 produced no tested.yaml"
-            exit 1
-          fi
+          python3 tools/run_sharded.py merged.yaml tested.yaml \
+            --shards "$SHARDS" -- \
+            -rename=false -speed-mode download \
+            -timeout 5s -max-latency "${{ github.event.inputs.max_latency || '1500' }}ms" \
+            -download-size 1048576 -min-download-speed 0.1 -concurrent 4
+          echo "test stage exit=$?"
 
       - name: Build final front.yaml
         run: |
-          python3 tools/extract_proxies.py tested.yaml front.yaml --max "${{ github.event.inputs.max_nodes || '1500' }}"
+          python3 tools/extract_proxies.py tested.yaml front.yaml \
+            --max "${{ github.event.inputs.max_nodes || '800' }}"
           {
             echo "updated: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-            echo "merged: $(grep -c '^  - ' merged.yaml || true)"
-            echo "alive:  $(grep -c '^  - ' alive.yaml || true)"
-            echo "final:  $(grep -c '^  - ' front.yaml || true)"
+            echo "candidates: $(grep -c '^  - ' merged.yaml || true)"
+            echo "alive: $(grep -c '^  - ' tested.yaml || true)"
+            echo "final: $(grep -c '^  - ' front.yaml || true)"
           } > stats.txt
           cat stats.txt
 
@@ -107,10 +94,7 @@ jobs:
           name: speedtest-artifacts
           path: |
             merged.yaml
-            alive.yaml
             tested.yaml
             front.yaml
             stats.txt
-            stage1.log
-            stage2.log
           retention-days: 3

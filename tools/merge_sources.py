@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""下载多个 Clash 订阅源, 合并去重成一个 config.yaml。
+"""合并多个 Clash 订阅源并去重。
 
-用法: python3 tools/merge_sources.py sources.txt merged.yaml
+用法: python3 tools/merge_sources.py sources.txt merged.yaml [--per-source 350]
 """
 import re
 import sys
@@ -26,7 +26,7 @@ def parse_proxies(raw):
     try:
         doc = yaml.safe_load(text)
     except Exception as e:
-        print("  yaml error: %s" % e)
+        print("  yaml error: %s" % str(e).splitlines()[0])
         return []
     if not isinstance(doc, dict):
         return []
@@ -55,21 +55,18 @@ def key_of(p):
 
 
 def node_block(p):
-    """输出单个节点, 形如:
-      - name: x
-        type: ss
-    """
     dumped = yaml.safe_dump([p], allow_unicode=True, default_flow_style=False,
                             sort_keys=False, width=100000).rstrip("\n")
     lines = dumped.split("\n")
-    out = ["  " + lines[0]]
-    for line in lines[1:]:
-        out.append("  " + line)
-    return "\n".join(out)
+    return "\n".join(["  " + lines[0]] + ["  " + line for line in lines[1:]])
 
 
 def main():
     src_file, out_file = sys.argv[1], sys.argv[2]
+    per_source = 350
+    if "--per-source" in sys.argv:
+        per_source = int(sys.argv[sys.argv.index("--per-source") + 1])
+
     urls = [u.strip() for u in open(src_file, encoding="utf-8")
             if u.strip() and not u.strip().startswith("#")]
 
@@ -88,7 +85,9 @@ def main():
             seen.add(k)
             merged.append(p)
             added += 1
-        print("OK   %s -> %d nodes (%d new)" % (url, len(ps), added))
+            if per_source and added >= per_source:
+                break
+        print("OK   %s -> %d nodes (%d kept)" % (url, len(ps), added))
 
     names = {}
     for p in merged:
@@ -104,7 +103,7 @@ def main():
         for p in merged:
             f.write(node_block(p) + "\n")
 
-    print("TOTAL %d unique nodes -> %s" % (len(merged), out_file))
+    print("TOTAL %d candidates -> %s" % (len(merged), out_file))
     if len(merged) < 50:
         sys.exit("too few nodes, abort")
 
