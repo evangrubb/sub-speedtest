@@ -13,6 +13,13 @@
 https://raw.githubusercontent.com/evangrubb/sub-speedtest/main/front.yaml
 ```
 
+镜像(国内 raw 拉不动时):
+
+```
+https://cdn.jsdelivr.net/gh/evangrubb/sub-speedtest@main/front.yaml
+https://ghfast.top/https://raw.githubusercontent.com/evangrubb/sub-speedtest/main/front.yaml
+```
+
 ## 流程
 
 ```
