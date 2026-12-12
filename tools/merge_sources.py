@@ -54,13 +54,18 @@ def key_of(p):
     )
 
 
-def dump_nodes(nodes):
-    lines = ["proxies:"]
-    for p in nodes:
-        s = yaml.safe_dump([p], allow_unicode=True, default_flow_style=False,
-                           sort_keys=False, width=100000)
-        lines.append(s.replace("- ", "  - ", 1).rstrip("\n"))
-    return "\n".join(lines) + "\n"
+def node_block(p):
+    """输出单个节点, 形如:
+      - name: x
+        type: ss
+    """
+    dumped = yaml.safe_dump([p], allow_unicode=True, default_flow_style=False,
+                            sort_keys=False, width=100000).rstrip("\n")
+    lines = dumped.split("\n")
+    out = ["  " + lines[0]]
+    for line in lines[1:]:
+        out.append("  " + line)
+    return "\n".join(out)
 
 
 def main():
@@ -94,10 +99,10 @@ def main():
         else:
             names[n] = 1
 
-    body = dump_nodes(merged)
     with open(out_file, "w", encoding="utf-8", newline="\n") as f:
-        f.write("mixed-port: 7890\nmode: rule\nlog-level: silent\n")
-        f.write(body)
+        f.write("mixed-port: 7890\nmode: rule\nlog-level: silent\nproxies:\n")
+        for p in merged:
+            f.write(node_block(p) + "\n")
 
     print("TOTAL %d unique nodes -> %s" % (len(merged), out_file))
     if len(merged) < 50:

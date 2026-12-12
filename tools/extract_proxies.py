@@ -8,6 +8,16 @@ import sys
 import yaml
 
 
+def node_block(p):
+    dumped = yaml.safe_dump([p], allow_unicode=True, default_flow_style=False,
+                            sort_keys=False, width=100000).rstrip("\n")
+    lines = dumped.split("\n")
+    out = ["  " + lines[0]]
+    for line in lines[1:]:
+        out.append("  " + line)
+    return "\n".join(out)
+
+
 def main():
     src, dst = sys.argv[1], sys.argv[2]
     limit = 1500
@@ -24,14 +34,10 @@ def main():
         sys.exit("only %d alive nodes, keep last good output" % len(nodes))
     nodes = nodes[:limit]
 
-    lines = ["proxies:"]
-    for p in nodes:
-        s = yaml.safe_dump([p], allow_unicode=True, default_flow_style=False,
-                           sort_keys=False, width=100000)
-        lines.append(s.replace("- ", "  - ", 1).rstrip("\n"))
-
     with open(dst, "w", encoding="utf-8", newline="\n") as f:
-        f.write("\n".join(lines) + "\n")
+        f.write("proxies:\n")
+        for p in nodes:
+            f.write(node_block(p) + "\n")
 
     types = {}
     for p in nodes:
