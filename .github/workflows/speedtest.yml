@@ -6,11 +6,14 @@ on:
   workflow_dispatch:
     inputs:
       max_latency:
-        description: "最大延迟 (ms)"
+        description: "最大延迟 ms"
         default: "2500"
       max_nodes:
         description: "最多保留节点数"
         default: "1500"
+      download_size:
+        description: "阶段2 每个节点下载字节数"
+        default: "2097152"
 
 permissions:
   contents: write
@@ -22,7 +25,7 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -46,21 +49,33 @@ jobs:
 
       - name: Stage 1 - latency screen
         run: |
-          set -o pipefail
-          clash-speedtest -c merged.yaml -fast \
+          set +e
+          clash-speedtest -c merged.yaml -fast -rename=false \
             -timeout 4s -max-latency "${{ github.event.inputs.max_latency || '2500' }}ms" \
-            -concurrent 200 -output alive.yaml 2>&1 | tail -40
-          test -s alive.yaml || { echo "::error::stage1 produced no output"; exit 1; }
+            -concurrent 200 -output alive.yaml > stage1.log 2>&1
+          code=$?
+          tail -5 stage1.log
+          echo "stage1 exit=$code"
+          if [ ! -s alive.yaml ]; then
+            echo "::error::stage1 produced no alive.yaml"
+            exit 1
+          fi
           echo "alive nodes: $(grep -c '^  - ' alive.yaml || true)"
 
       - name: Stage 2 - download speed filter
         run: |
-          set -o pipefail
-          clash-speedtest -c alive.yaml \
+          set +e
+          clash-speedtest -c alive.yaml -rename=false -speed-mode download \
             -timeout 8s -max-latency "${{ github.event.inputs.max_latency || '2500' }}ms" \
-            -min-download-speed 0.3 -download-size 2 -speed-mode download \
-            -concurrent 24 -output tested.yaml 2>&1 | tail -40
-          test -s tested.yaml || { echo "::error::stage2 produced no output"; exit 1; }
+            -download-size "${{ github.event.inputs.download_size || '2097152' }}" \
+            -min-download-speed 0.3 -concurrent 24 -output tested.yaml > stage2.log 2>&1
+          code=$?
+          tail -5 stage2.log
+          echo "stage2 exit=$code"
+          if [ ! -s tested.yaml ]; then
+            echo "::error::stage2 produced no tested.yaml"
+            exit 1
+          fi
 
       - name: Build final front.yaml
         run: |
@@ -96,4 +111,6 @@ jobs:
             tested.yaml
             front.yaml
             stats.txt
+            stage1.log
+            stage2.log
           retention-days: 3
