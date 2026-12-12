@@ -54,8 +54,19 @@ def key_of(p):
     )
 
 
+def ordered(p):
+    out = {}
+    for k in ("name", "type"):
+        if k in p:
+            out[k] = p[k]
+    for k, v in p.items():
+        if k not in out:
+            out[k] = v
+    return out
+
+
 def node_block(p):
-    dumped = yaml.safe_dump([p], allow_unicode=True, default_flow_style=False,
+    dumped = yaml.safe_dump([ordered(p)], allow_unicode=True, default_flow_style=False,
                             sort_keys=False, width=100000).rstrip("\n")
     lines = dumped.split("\n")
     return "\n".join(["  " + lines[0]] + ["  " + line for line in lines[1:]])
