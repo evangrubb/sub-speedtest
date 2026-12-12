@@ -3,7 +3,7 @@
 云端节点测速 → 输出可直接使用的 Clash / mihomo 订阅。
 
 - **不占用本机带宽, 不暴露本机 IP**: 全部在 GitHub Actions 的免费云主机上运行
-- 来源: 公开免费节点聚合仓库(见 `sources.txt`), 每 3 小时自动更新
+- 来源: 公开免费节点聚合仓库(见 `sources.txt`), **每周日 11:17(北京时间)自动更新**
 - 筛选: 延迟 + 下载速度双重过滤, 只保留实测可用节点
 - 输出: `front.yaml`(multiline YAML, 兼容 mihomo / mcode 内置解析器)
 
