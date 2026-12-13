@@ -1,4 +1,4 @@
-updated: 2026-12-12T01:14:31Z
+updated: 2026-12-13T17:50:15Z
 candidates: 656
-alive: 233
-final: 233
+alive: 148
+final: 148
